@@ -1,5 +1,5 @@
 --[[
-    ST — Rivals AIO (Final, all-in-one)
+    ST — Rivals AIO (Final: fixed cosmetics-follow + fixed aimbot)
     All OFF by default. Menu: RightShift.
 ]]
 
@@ -47,7 +47,6 @@ local function stroke(obj, col, th, tr)
     s.Thickness = th or 1; s.Transparency = tr or 0.5; s.Parent = obj
 end
 
--- ================= COSMETIC PRESETS =================
 local COS_PRESETS = {
     wings = {
         { name = "Tix Wings", mesh = 382868293, tex = 382868351 },
@@ -79,7 +78,6 @@ local COS_PRESETS = {
     },
 }
 
--- ================= CONFIG =================
 local Config = {
     aim = { enabled=false, fov=120, smooth=0.45, jitter=0.2, reaction=0.05, targetPart="Head" },
     esp = { enabled=false, box=true, color=Color3.fromRGB(180,238,242), name=true, dist=true, hpBottom=true,
@@ -95,7 +93,6 @@ local Config = {
     menuKey = Enum.KeyCode.RightShift,
 }
 
--- ================= PERSIST =================
 local CFG_PATH = "st_rivals_cfg.json"
 local function serialize(v)
     local t = typeof(v)
@@ -145,7 +142,6 @@ local function loadConfig()
 end
 loadConfig()
 
--- ================= STYLE =================
 local ST = {
     bg=Color3.fromRGB(10,10,14), panel=Color3.fromRGB(16,16,22), panel2=Color3.fromRGB(22,22,30),
     panel3=Color3.fromRGB(28,28,38), border=Color3.fromRGB(36,36,48),
@@ -154,7 +150,6 @@ local ST = {
     on=Color3.fromRGB(120,230,160), off=Color3.fromRGB(55,55,68),
 }
 
--- ================= UTILS =================
 local function alive(p)
     local c=p.Character; if not c then return false end
     local h=c:FindFirstChildOfClass("Humanoid"); return h and h.Health>0
@@ -185,7 +180,6 @@ local function mkD(t, props)
 end
 local function rmD(o) if o and type(o)=="userdata" and o.Remove then pcall(function() o:Remove() end) end end
 
--- ================= LOCAL VISUALS =================
 local function applyHands(c)
     if not c or not Config.visuals or not Config.visuals.hands then return end
     for _,pt in pairs(c:GetDescendants()) do
@@ -208,7 +202,6 @@ local function applyWeapon(c)
 end
 local function applyVisuals(c) if not c then return end applyHands(c); applyWeapon(c) end
 
--- ================= WELCOME =================
 local function showWelcome(done)
     local gui=Instance.new("ScreenGui"); gui.Name="ST_Welcome"; gui.ResetOnSpawn=false; parentGui(gui)
     local f=Instance.new("Frame")
@@ -254,7 +247,6 @@ local function showWelcome(done)
     end)
 end
 
--- ================= CROSSHAIR =================
 local chLines={}
 local function ensureCrosshair()
     if not HAS_DRAWING then return end
@@ -280,7 +272,6 @@ local function updateCrosshair()
     end
 end
 
--- ================= ESP =================
 local esp, hlMap = {}, {}
 local function mkESP(p)
     if not HAS_DRAWING then return end
@@ -350,7 +341,7 @@ local function updateESP(dt)
     end
 end
 
--- ================= AIMBOT (неотрывный, выбор части) =================
+-- ===== AIMBOT (lookAt, держит цель) =====
 local fovC=mkD("Circle",{Thickness=1,NumSides=60,Visible=false})
 local aimTarget, aimStart = nil, 0
 
@@ -371,12 +362,12 @@ local function getTarget()
     return best
 end
 local function aimCF(p)
-    local pt=getBodyPart(p, Config.aim.targetPart); if not pt then return nil end
-    local dir=pt.Position-Camera.CFrame.Position; if dir.Magnitude<0.5 then return nil end
-    local u=dir.Unit; local yaw=math.atan2(-u.X,-u.Z); local pitch=math.asin(math.clamp(u.Y,-1,1))
-    local jx=(math.random()-0.5)*Config.aim.jitter*0.004
-    local jy=(math.random()-0.5)*Config.aim.jitter*0.004
-    return CFrame.new(Camera.CFrame.Position)*CFrame.Angles(pitch+jy,yaw+jx,0)
+    local pt=getBodyPart(p, Config.aim.targetPart)
+    if not pt then return nil end
+    local camPos=Camera.CFrame.Position
+    local targetPos=pt.Position
+    if (targetPos-camPos).Magnitude<0.5 then return nil end
+    return CFrame.lookAt(camPos, targetPos)
 end
 local function aimTick(dt)
     if not Config.aim.enabled then aimTarget=nil; return end
@@ -390,8 +381,8 @@ local function aimTick(dt)
     end
 end
 
--- ================= COSMETICS =================
-local cosFolder
+-- ===== COSMETICS (следует за игроком + цвет) =====
+local cosFolder, cosActive
 local function ensureCos()
     if cosFolder and cosFolder.Parent then return end
     cosFolder=Instance.new("Folder"); cosFolder.Name="ST_Cosmetic"
@@ -399,6 +390,7 @@ local function ensureCos()
 end
 local function clearCos()
     if cosFolder then for _,c in pairs(cosFolder:GetChildren()) do pcall(function() c:Destroy() end) end end
+    cosActive=nil
 end
 local function spawnCos(name,mesh,tex,size)
     local p=Instance.new("Part"); p.Name=name; p.Anchored=true; p.CanCollide=false
@@ -409,25 +401,41 @@ local function spawnCos(name,mesh,tex,size)
     m.Scale=Vector3.new(1,1,1); m.Parent=p; p.Parent=cosFolder; return p
 end
 local function updateCos(c)
-    ensureCos(); if not c then return end
+    ensureCos(); if not c then clearCos(); return end
     local hrp=c:FindFirstChild("HumanoidRootPart"); local head=c:FindFirstChild("Head")
-    if not hrp then return end
+    if not hrp then clearCos(); return end
     if not Config.cosmetics.enabled or Config.cosmetics.kind=="none" then clearCos(); return end
     local kind=Config.cosmetics.kind
     local list=COS_PRESETS[kind]; if not list then clearCos(); return end
     local idx=math.clamp(Config.cosmetics.indexByKind[kind] or 1,1,#list)
     local item=list[idx]; if not item then clearCos(); return end
-    local existing=cosFolder:FindFirstChild("ActiveCos"); if existing then existing:Destroy() end
-    local p=spawnCos("ActiveCos", item.mesh, item.tex)
+
+    local wantKey = kind.."|"..tostring(item.mesh).."|"..tostring(item.tex).."|"..tostring(Config.cosmetics.color)
+    if not cosActive or cosActive.key ~= wantKey then
+        clearCos()
+        local p=spawnCos("ActiveCos", item.mesh, item.tex)
+        cosActive={part=p, key=wantKey, kind=kind}
+    end
+    if cosActive and cosActive.part then
+        cosActive.part.Color=Config.cosmetics.color
+        cosActive.part.Transparency=Config.cosmetics.transp
+    end
+end
+local function followCos(c)
+    if not cosActive or not cosActive.part then return end
+    local hrp=c and c:FindFirstChild("HumanoidRootPart")
+    local head=c and c:FindFirstChild("Head")
+    if not hrp then return end
+    local p=cosActive.part; local kind=cosActive.kind
     if kind=="wings" then p.CFrame=hrp.CFrame*CFrame.new(0,0.4,0.8)
-    elseif kind=="halo" then p.CFrame=head.CFrame*CFrame.new(0,1.0,0)
-    elseif kind=="hat" then p.CFrame=head.CFrame*CFrame.new(0,0.7,0)
+    elseif kind=="halo" then if head then p.CFrame=head.CFrame*CFrame.new(0,1.0,0) end
+    elseif kind=="hat" then if head then p.CFrame=head.CFrame*CFrame.new(0,0.7,0) end
     elseif kind=="pet" then local t=tick()*2; p.CFrame=CFrame.new(hrp.Position+Vector3.new(math.cos(t)*1.2,-1.0,math.sin(t)*1.2))
-    elseif kind=="head" then p.CFrame=head.CFrame end
+    elseif kind=="head" then if head then p.CFrame=head.CFrame end end
     p.Color=Config.cosmetics.color; p.Transparency=Config.cosmetics.transp
 end
 
--- ================= WEATHER =================
+-- ===== WEATHER =====
 local weatherFolder,weatherPart,weatherEmitter
 local WEATHER_IDS={ snow=304777684, rain=419625073, fog=122434485, leaves=330779576, stars=5860841663, lightning=569507523 }
 local function ensureWeather()
@@ -491,7 +499,7 @@ local function updateWeather(dt)
     end
 end
 
--- ================= PALETTE (128) =================
+-- ===== PALETTE (128) =====
 local PALETTE={}
 do
     local names={"белый","лёд","бирюза","мята","лаванда","персик","роза","голубой","крем","серый","графит","синий",
@@ -501,8 +509,8 @@ do
     for h=0,15 do
         for s=1,8 do
             local hue=(h/16)%1
-            local sat=0.10 + s*0.06
-            local val=0.98 - ((s%3)*0.04)
+            local sat=0.10+s*0.06
+            local val=0.98-((s%3)*0.04)
             table.insert(PALETTE, { names[idx] or ("цвет "..idx), Color3.fromHSV(hue, math.clamp(sat,0.08,0.55), val) })
             idx=idx+1
         end
@@ -533,7 +541,7 @@ local function openPalette(current,onPick)
     end
 end
 
--- ================= CLOSE =================
+-- ===== CLOSE =====
 local UNLOADED=false
 local function closeCheat()
     UNLOADED=true
@@ -555,7 +563,7 @@ local function closeCheat()
     if _G.ST_CLEANUP then pcall(_G.ST_CLEANUP) end
 end
 
--- ================= UI =================
+-- ===== UI =====
 local UI_VISIBLE=true
 local function buildUI()
     local gui=Instance.new("ScreenGui"); gui.Name="ST_RivalsAIO"; gui.ResetOnSpawn=false; parentGui(gui)
@@ -652,11 +660,14 @@ local function buildUI()
         b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=b.BackgroundColor3:Lerp(Color3.new(1,1,1),0.15)}):Play() end)
         b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=get()}):Play() end)
         b.MouseButton1Click:Connect(function()
-            openPalette(get(), function(c) set(c); b.BackgroundColor3=c; saveConfig() end)
+            openPalette(get(), function(c)
+                set(c); b.BackgroundColor3=c
+                if LP.Character then updateCos(LP.Character); followCos(LP.Character) end
+                saveConfig()
+            end)
         end)
     end
 
-    -- Aimbot + выбор части
     local aY=12
     addToggle(pages["Aimbot"],aY,"Aimbot (ON/OFF)",function() return Config.aim.enabled end,function(v) Config.aim.enabled=v end); aY=aY+38
     addSlider(pages["Aimbot"],aY,"FOV",40,200,function() return Config.aim.fov end,function(v) Config.aim.fov=v end); aY=aY+50
@@ -686,7 +697,6 @@ local function buildUI()
         aY=aY+28
     end
 
-    -- ESP
     local eY=12
     addToggle(pages["ESP"],eY,"ESP",function() return Config.esp.enabled end,function(v) Config.esp.enabled=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"Box",function() return Config.esp.box end,function(v) Config.esp.box=v end); eY=eY+38
@@ -696,7 +706,6 @@ local function buildUI()
     addToggle(pages["ESP"],eY,"Chams",function() return Config.esp.chams end,function(v) Config.esp.chams=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"Tracers",function() return Config.esp.tracers end,function(v) Config.esp.tracers=v end)
 
-    -- Crosshair
     local chY=12
     addToggle(pages["Crosshair"],chY,"Crosshair",function() return Config.crosshair.enabled end,function(v) Config.crosshair.enabled=v end); chY=chY+38
     addToggle(pages["Crosshair"],chY,"Spin",function() return Config.crosshair.spin end,function(v) Config.crosshair.spin=v end); chY=chY+38
@@ -706,13 +715,12 @@ local function buildUI()
     addSlider(pages["Crosshair"],chY,"Thickness",1,4,function() return Config.crosshair.thickness end,function(v) Config.crosshair.thickness=v end); chY=chY+50
     addColorBtn(pages["Crosshair"],chY,"Crosshair color",function() return Config.crosshair.color end,function(c) Config.crosshair.color=c end)
 
-    -- Cosmetics
     local cY=12
-    addToggle(pages["Cosmetics"],cY,"Cosmetics",function() return Config.cosmetics.enabled end,function(v) Config.cosmetics.enabled=v; if LP.Character then updateCos(LP.Character) end end); cY=cY+38
+    addToggle(pages["Cosmetics"],cY,"Cosmetics",function() return Config.cosmetics.enabled end,function(v) Config.cosmetics.enabled=v; if LP.Character then updateCos(LP.Character); followCos(LP.Character) end end); cY=cY+38
     local kinds={"wings","halo","hat","pet","head","none"}
     local presetStart = cY + 34
     local function refreshCos()
-        if LP.Character then updateCos(LP.Character) end
+        if LP.Character then updateCos(LP.Character); followCos(LP.Character) end
     end
     local function rebuildPresetList()
         for _,ch in ipairs(pages["Cosmetics"]:GetChildren()) do
@@ -764,7 +772,6 @@ local function buildUI()
     addSlider(pages["Cosmetics"],afterPresets,"Transparency",0,1,function() return Config.cosmetics.transp end,function(v) Config.cosmetics.transp=v; refreshCos() end)
     addColorBtn(pages["Cosmetics"],afterPresets+44,"Cosmetic color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c; refreshCos() end)
 
-    -- Weather
     local wY=12
     addToggle(pages["Weather"],wY,"Weather",function() return Config.weather.enabled end,function(v) Config.weather.enabled=v; if v then applyWeather() end end); wY=wY+38
     addSlider(pages["Weather"],wY,"Intensity",1,3,function() return Config.weather.intensity end,function(v) Config.weather.intensity=math.floor(v); applyWeather() end); wY=wY+50
@@ -779,7 +786,6 @@ local function buildUI()
         wY=wY+28
     end
 
-    -- Binds
     local bY=12
     local function addBindRow(label,get,set)
         local b=Instance.new("TextButton"); b.Size=UDim2.new(0,320,0,26); b.Position=UDim2.new(0,14,0,bY)
@@ -803,7 +809,6 @@ local function buildUI()
     addBindRow("Aimbot",function() return Config.binds.aimbot end,function(k) Config.binds.aimbot=k end)
     addBindRow("ESP",function() return Config.binds.esp end,function(k) Config.binds.esp=k end)
 
-    -- Config
     local cfgY=12
     local saveB=Instance.new("TextButton"); saveB.Size=UDim2.new(0,320,0,28); saveB.Position=UDim2.new(0,14,0,cfgY)
     saveB.BackgroundColor3=ST.accent; saveB.Text="Save config"; saveB.TextColor3=Color3.new(1,1,1); saveB.Font=Enum.Font.GothamBold; saveB.TextSize=12
@@ -812,17 +817,15 @@ local function buildUI()
     loadB.BackgroundColor3=ST.panel2; loadB.Text="Load config"; loadB.TextColor3=ST.text; loadB.Font=Enum.Font.Gotham; loadB.TextSize=12
     loadB.Parent=pages["Config"]; round(loadB,8)
     saveB.MouseButton1Click:Connect(function() saveConfig() end)
-    loadB.MouseButton1Click:Connect(function() loadConfig() end)
+    loadB.MouseButton1Click:Connect(function() loadConfig(); if LP.Character then updateCos(LP.Character); followCos(LP.Character) end end)
 
-    -- Colors
     local colY=12
     addColorBtn(pages["Colors"],colY,"ESP Color",function() return Config.esp.color end,function(c) Config.esp.color=c end); colY=colY+32
     addColorBtn(pages["Colors"],colY,"Box Color",function() return Config.esp.color end,function(c) Config.esp.color=c end); colY=colY+32
     addColorBtn(pages["Colors"],colY,"Chams Color",function() return Config.esp.chamsColor end,function(c) Config.esp.chamsColor=c end); colY=colY+32
     addColorBtn(pages["Colors"],colY,"Crosshair Color",function() return Config.crosshair.color end,function(c) Config.crosshair.color=c end); colY=colY+32
-    addColorBtn(pages["Colors"],colY,"Cosmetic Color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c end)
+    addColorBtn(pages["Colors"],colY,"Cosmetic Color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c; if LP.Character then updateCos(LP.Character); followCos(LP.Character) end end)
 
-    -- Close dialog
     closeBtn.MouseButton1Click:Connect(function()
         local old=CoreGui:FindFirstChild("ST_CloseDialog") or PlayerGui:FindFirstChild("ST_CloseDialog")
         if old then old:Destroy() end
@@ -848,20 +851,19 @@ local function buildUI()
     return gui
 end
 
--- ================= INIT =================
+-- ===== INIT =====
 for _,p in pairs(Players:GetPlayers()) do if p~=LP then mkESP(p) end end
 Players.PlayerAdded:Connect(function(p) if p~=LP then mkESP(p) end end)
 Players.PlayerRemoving:Connect(function(p)
     rmESP(p); local hl=hlMap[p]; if hl then pcall(function() hl:Destroy() end); hlMap[p]=nil end
 end)
-LP.CharacterAdded:Connect(function(c) task.wait(0.5); applyVisuals(c); updateCos(c) end)
-if LP.Character then applyVisuals(LP.Character); updateCos(LP.Character) end
+LP.CharacterAdded:Connect(function(c) task.wait(0.5); applyVisuals(c); updateCos(c); followCos(c) end)
+if LP.Character then applyVisuals(LP.Character); updateCos(LP.Character); followCos(LP.Character) end
 
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     Camera=Workspace.CurrentCamera
 end)
 
--- ================= WATCHDOG =================
 if _G.ST_RIVALS_RUNNING then pcall(function() if _G.ST_CLEANUP then _G.ST_CLEANUP() end end) end
 _G.ST_RIVALS_RUNNING=true
 local cleanFns={}
@@ -872,23 +874,19 @@ local function ensureUIExists()
     local g=(CoreGui and CoreGui:FindFirstChild("ST_RivalsAIO")) or (PlayerGui and PlayerGui:FindFirstChild("ST_RivalsAIO"))
     if not g then pcall(buildUI) end
 end
-
 local function ensureAll()
     ensureUIExists()
-    pcall(function() if LP.Character then applyVisuals(LP.Character); updateCos(LP.Character) end end)
+    pcall(function() if LP.Character then applyVisuals(LP.Character); updateCos(LP.Character); followCos(LP.Character) end end)
     pcall(function() updateWeather(0) end)
     if Workspace.CurrentCamera and Workspace.CurrentCamera ~= Camera then Camera=Workspace.CurrentCamera end
 end
 
 local cConn=LP.CharacterAdded:Connect(function() task.wait(0.5); ensureAll() end)
 reg(function() cConn:Disconnect() end)
-
 local camConn=Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() task.wait(0.2); ensureAll() end)
 reg(function() camConn:Disconnect() end)
-
 local wsConn=Workspace.ChildAdded:Connect(function() task.wait(0.3); ensureAll() end)
 reg(function() wsConn:Disconnect() end)
-
 local wd=task.spawn(function()
     while _G.ST_RIVALS_RUNNING do
         task.wait(2)
@@ -897,7 +895,6 @@ local wd=task.spawn(function()
 end)
 reg(function() pcall(function() task.cancel(wd) end) end)
 
--- ================= BINDS =================
 UIS.InputBegan:Connect(function(inp, gp)
     if gp then return end
     if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -915,20 +912,22 @@ UIS.InputBegan:Connect(function(inp, gp)
     end
 end)
 
--- ================= START =================
 showWelcome(function()
     local g = buildUI()
     if g then g.Enabled = UI_VISIBLE end
     ensureAll()
 end)
 
--- ================= MAIN LOOP =================
 RunService.RenderStepped:Connect(function(dt)
     if UNLOADED then return end
     updateCrosshair()
     updateESP(dt)
     local char=LP.Character
-    if char then applyVisuals(char); updateCos(char) end
+    if char then
+        applyVisuals(char)
+        updateCos(char)
+        followCos(char)
+    end
     if fovC then
         if Config.aim.enabled then
             fovC.Position=Camera.ViewportSize/2; fovC.Radius=Config.aim.fov
