@@ -1,8 +1,8 @@
 --[[
-    ST RivalsAIO v17 — Auto-Reload + User Binds, PC Real Executor, single-file
-    Menu key is user-configured in Binds tab (default RightShift).
-    Work binds (user-configured): Aimbot Hold, Aimbot Toggle, Kill Switch, Reload UI, Welcome Close.
-    Visuals have NO binds — only menu switches.
+    ST RivalsAIO v18 — Fixed (no Cone, safe CoreGui), PC Real Executor, single-file
+    Menu key user-configurable (default RightShift). Work binds only:
+    Aimbot Hold, Aimbot Toggle, Kill Switch, Reload UI, Welcome Close.
+    Visuals have NO binds.
 ]]
 
 local Players      = game:GetService("Players")
@@ -22,11 +22,17 @@ local HAS_HL      = pcall(function() return Instance.new("Highlight") end)
 local HAS_FS      = (isfile ~= nil and writefile ~= nil and readfile ~= nil)
 local HAS_PE      = pcall(function() return Instance.new("ParticleEmitter") end)
 
-local CoreGui = LP:WaitForChild("PlayerGui")
+local PlayerGui = LP:WaitForChild("PlayerGui")
+local CoreGui = PlayerGui
 pcall(function()
     local cg = game:GetService("CoreGui")
     if cg then CoreGui = cg end
 end)
+
+local function parentGui(gui)
+    local ok = pcall(function() gui.Parent = CoreGui end)
+    if not ok then pcall(function() gui.Parent = PlayerGui end) end
+end
 
 -- ================= DEVICE / HWID =================
 local function getDeviceType()
@@ -105,7 +111,6 @@ local Config = {
         rateESP = 1/30, rateCosmetic = 1/20, rateWeather = 1/15,
         allowLighting = false,
     },
-    -- клавиша меню по умолчанию RightShift, но меняется в табе Binds
     menuKey = Enum.KeyCode.RightShift,
     binds = {
         aimbotHold   = nil,
@@ -267,7 +272,8 @@ end
 -- ================= WELCOME =================
 local function showWelcomePopup(onClose)
     if not Config.ui.showWelcome then if onClose then onClose() end return end
-    local gui = Instance.new("ScreenGui"); gui.Name = "ST_Welcome"; gui.ResetOnSpawn = false; gui.Parent = CoreGui
+    local gui = Instance.new("ScreenGui"); gui.Name = "ST_Welcome"; gui.ResetOnSpawn = false
+    parentGui(gui)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(0, 440, 0, 250); frame.Position = UDim2.new(0.5, -220, 0.5, -125)
     frame.BackgroundColor3 = ST.bg; frame.BorderSizePixel = 0; frame.Parent = gui
@@ -295,7 +301,7 @@ local function showWelcomePopup(onClose)
     local hint = Instance.new("TextLabel")
     hint.Size = UDim2.new(1, -40, 0, 16); hint.Position = UDim2.new(0, 20, 0, 220)
     hint.BackgroundTransparency = 1
-    hint.Text = "Закрыть: " .. (Config.binds.welcomeClose and Config.binds.welcomeClose.Name or "не задано") .. " (назначь в Binds)"
+    hint.Text = "Закрыть: " .. (Config.binds.welcomeClose and Config.binds.welcomeClose.Name or "не задано (назначь в Binds)")
     hint.TextColor3 = ST.textDim; hint.Font = Enum.Font.Gotham; hint.TextSize = 11; hint.Parent = frame
     local done = false
     local function close() if done then return end; done = true; pcall(function() gui:Destroy() end); if onClose then onClose() end end
@@ -384,6 +390,7 @@ local function updateHL(p, on)
         if not ok or not instance then return end
         hl = instance; hl.Name = "ST_HL"
         local parentOk = pcall(function() hl.Parent = CoreGui end)
+        if not parentOk then parentOk = pcall(function() hl.Parent = PlayerGui end) end
         if not parentOk then pcall(function() hl:Destroy() end); return end
         hlMap[p] = hl
     end
@@ -521,7 +528,6 @@ end
 local function aimTick(dt)
     if KILL_SWITCH or not Config.aim.enabled then currentTarget = nil; return end
     if (tick() - lastUsed) > Config.stealth.idleDisableTime then Config.aim.enabled = false; return end
-    -- hold-to-aim только если задан бинд
     if not Config.binds.aimbotHold or holdKey ~= Config.binds.aimbotHold then
         currentTarget = nil; aimHoldStart = 0; return
     end
@@ -592,7 +598,8 @@ local cosmeticFolder
 local function ensureCosmeticFolder()
     if cosmeticFolder and cosmeticFolder.Parent then return end
     cosmeticFolder = Instance.new("Folder"); cosmeticFolder.Name = "ST_Cosmetic"
-    pcall(function() cosmeticFolder.Parent = Camera end)
+    local ok = pcall(function() cosmeticFolder.Parent = Camera end)
+    if not ok then pcall(function() cosmeticFolder.Parent = Workspace.CurrentCamera end) end
 end
 local function cosColor()
     if Config.cosmetics.rainbow then return hsvColor(Config.cosmetics.color, 0.2) end
@@ -604,10 +611,13 @@ local function makePart(name, size, shape)
     p.CanQuery = false; p.CanTouch = false; p.Massless = true
     p.Material = Config.cosmetics.neon and Enum.Material.Neon or Enum.Material.SmoothPlastic
     p.Color = cosColor(); p.Transparency = Config.cosmetics.transparency; p.Size = size
-    if shape == "cone" then local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Cone; m.Parent = p
-    elseif shape == "wedge" then local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Wedge; m.Parent = p
-    elseif shape == "sphere" then local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Sphere; m.Parent = p
-    elseif shape == "cylinder" then local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Cylinder; m.Parent = p end
+    if shape == "cone" or shape == "cylinder" then
+        local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Cylinder; m.Parent = p
+    elseif shape == "wedge" then
+        local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Wedge; m.Parent = p
+    elseif shape == "sphere" then
+        local m = Instance.new("SpecialMesh"); m.MeshType = Enum.MeshType.Sphere; m.Parent = p
+    end
     p.Parent = cosmeticFolder
     return p
 end
@@ -626,7 +636,7 @@ local function updateCosmetics(char)
 
     local hat = find("Hat")
     if Config.cosmetics.hat ~= "none" and head then
-        if not hat then hat = makePart("Hat", Vector3.new(1.6, 1.2, 1.6), "cone") end
+        if not hat then hat = makePart("Hat", Vector3.new(1.6, 1.2, 1.6), "cylinder") end
         hat.CFrame = CFrame.new(head.Position + Vector3.new(0, 1.2, 0))
         hat.Color = cosColor(); hat.Transparency = Config.cosmetics.transparency
     elseif hat then hat:Destroy() end
@@ -645,9 +655,13 @@ local function updateCosmetics(char)
     local aura = find("Aura")
     if Config.cosmetics.aura ~= "none" then
         if not aura then
-            aura = Instance.new("SphereHandleAdornment"); aura.Name = "Aura"; aura.Radius = 3.2; aura.AlwaysOnTop = true; aura.Parent = cosmeticFolder
+            aura = Instance.new("SphereHandleAdornment"); aura.Name = "Aura"; aura.Radius = 3.2; aura.AlwaysOnTop = true
+            local okA = pcall(function() aura.Parent = cosmeticFolder end)
+            if not okA then pcall(function() aura:Destroy() end) end
         end
-        aura.Adornee = hrp; aura.Color3 = cosColor(); aura.Transparency = Config.cosmetics.transparency + 0.25
+        if aura and aura.Parent then
+            aura.Adornee = hrp; aura.Color3 = cosColor(); aura.Transparency = Config.cosmetics.transparency + 0.25
+        end
     elseif aura then aura:Destroy() end
 
     local pet = find("Pet")
@@ -684,7 +698,8 @@ local weatherFolder, weatherPart, weatherEmitter
 local function ensureWeather()
     if weatherFolder and weatherFolder.Parent then return end
     weatherFolder = Instance.new("Folder"); weatherFolder.Name = "ST_Weather"
-    pcall(function() weatherFolder.Parent = Camera end)
+    local okW = pcall(function() weatherFolder.Parent = Camera end)
+    if not okW then pcall(function() weatherFolder.Parent = Workspace.CurrentCamera end) end
     weatherPart = Instance.new("Part"); weatherPart.Name = "WeatherPart"; weatherPart.Anchored = true
     weatherPart.CanCollide = false; weatherPart.CanQuery = false; weatherPart.CanTouch = false
     weatherPart.Transparency = 1; weatherPart.Size = Vector3.new(1,1,1); weatherPart.Parent = weatherFolder
@@ -764,7 +779,8 @@ end
 -- ================= UI =================
 local UI_VISIBLE = true
 local function buildUI()
-    local gui = Instance.new("ScreenGui"); gui.Name = "ST_RivalsAIO"; gui.ResetOnSpawn = false; gui.Parent = CoreGui
+    local gui = Instance.new("ScreenGui"); gui.Name = "ST_RivalsAIO"; gui.ResetOnSpawn = false
+    parentGui(gui)
     local root = Instance.new("Frame")
     root.Size = UDim2.new(0, 820, 0, 520); root.Position = UDim2.new(0.5, -410, 0.5, -260)
     root.BackgroundColor3 = ST.bg; root.BorderSizePixel = 0; root.Active = true; root.Draggable = true; root.Parent = gui
@@ -787,7 +803,7 @@ local function buildUI()
     header.Size = UDim2.new(1, 0, 0, 40); header.BackgroundColor3 = ST.panel; header.BorderSizePixel = 0; header.Parent = content
     local title = Instance.new("TextLabel")
     title.Size = UDim2.new(1, -16, 1, 0); title.Position = UDim2.new(0, 12, 0, 0)
-    title.BackgroundTransparency = 1; title.Text = "ST | Rivals AIO v17 — Binds"
+    title.BackgroundTransparency = 1; title.Text = "ST | Rivals AIO v18 — Fixed"
     title.TextColor3 = ST.text; title.Font = Enum.Font.GothamBold; title.TextSize = 14; title.TextXAlignment = Enum.TextXAlignment.Left; title.Parent = header
 
     local tabBar = Instance.new("Frame")
@@ -862,7 +878,6 @@ local function buildUI()
         end)
     end
 
-    -- Aimbot
     local aY = 10
     addCheck(pages["Aimbot"], aY, "Aimbot enabled", function() return Config.aim.enabled end, function(v) Config.aim.enabled = v end); aY = aY + 30
     addSlider(pages["Aimbot"], aY, "Smooth", 0.1, 1.0, function() return math.floor(Config.aim.smooth*100) end, function(v) Config.aim.smooth = v/100 end); aY = aY + 44
@@ -870,7 +885,6 @@ local function buildUI()
     addSlider(pages["Aimbot"], aY, "Reaction", 0.05, 0.5, function() return math.floor(Config.aim.reaction*100) end, function(v) Config.aim.reaction = v/100 end); aY = aY + 44
     addSlider(pages["Aimbot"], aY, "FOV", 40, 200, function() return Config.aim.fov end, function(v) Config.aim.fov = v end); aY = aY + 44
 
-    -- ESP
     local eY = 10
     addCheck(pages["ESP"], eY, "ESP", function() return Config.esp.enabled end, function(v) Config.esp.enabled = v end); eY = eY + 30
     addCheck(pages["ESP"], eY, "Name", function() return Config.esp.name end, function(v) Config.esp.name = v end); eY = eY + 30
@@ -881,7 +895,6 @@ local function buildUI()
     addCheck(pages["ESP"], eY, "Tracers", function() return Config.esp.tracers end, function(v) Config.esp.tracers = v end); eY = eY + 30
     addCheck(pages["ESP"], eY, "Floating labels", function() return Config.esp.floatingLabels end, function(v) Config.esp.floatingLabels = v end); eY = eY + 30
 
-    -- Reality
     local rY = 10
     addCheck(pages["Reality"], rY, "Reality filter", function() return Config.reality.enabled end, function(v) Config.reality.enabled = v end); rY = rY + 30
     addCheck(pages["Reality"], rY, "FOV dome", function() return Config.reality.fovDome end, function(v) Config.reality.fovDome = v end); rY = rY + 30
@@ -891,14 +904,12 @@ local function buildUI()
     addColorBtn(pages["Reality"], rY, "Tint color", function() return Config.reality.tint end, function(c) Config.reality.tint = c end); rY = rY + 30
     addColorBtn(pages["Reality"], rY, "Crosshair color", function() return Config.reality.crosshairColor end, function(c) Config.reality.crosshairColor = c end); rY = rY + 30
 
-    -- Cosmetics
     local cY = 10
     addCheck(pages["Cosmetics"], cY, "Cosmetics", function() return Config.cosmetics.enabled end, function(v) Config.cosmetics.enabled = v end); cY = cY + 30
     addCheck(pages["Cosmetics"], cY, "Rainbow", function() return Config.cosmetics.rainbow end, function(v) Config.cosmetics.rainbow = v end); cY = cY + 30
     addSlider(pages["Cosmetics"], cY, "Transparency", 0, 1, function() return Config.cosmetics.transparency end, function(v) Config.cosmetics.transparency = v end); cY = cY + 44
     addSlider(pages["Cosmetics"], cY, "Spin", 0, 5, function() return Config.cosmetics.spinSpeed end, function(v) Config.cosmetics.spinSpeed = v end); cY = cY + 44
 
-    -- Colors
     local colY = 10
     addColorBtn(pages["Colors"], colY, "ESP Color", function() return Config.esp.color end, function(c) Config.esp.color = c end); colY = colY + 30
     addColorBtn(pages["Colors"], colY, "Chams Color", function() return Config.esp.chamsColor end, function(c) Config.esp.chamsColor = c end); colY = colY + 30
@@ -907,12 +918,10 @@ local function buildUI()
     addColorBtn(pages["Colors"], colY, "Weapon Color", function() return Config.visuals.weaponColor end, function(c) Config.visuals.weaponColor = c end); colY = colY + 30
     addColorBtn(pages["Colors"], colY, "TGK Color", function() return Config.overlay.color end, function(c) Config.overlay.color = c end); colY = colY + 30
 
-    -- Visuals
     local vY = 10
     addCheck(pages["Visuals"], vY, "Hands", function() return Config.visuals.hands end, function(v) Config.visuals.hands = v end); vY = vY + 30
     addCheck(pages["Visuals"], vY, "Weapon", function() return Config.visuals.weapon end, function(v) Config.visuals.weapon = v end); vY = vY + 30
 
-    -- Weather
     local wY = 10
     addCheck(pages["Weather"], wY, "Weather", function() return Config.weather.enabled end, function(v) Config.weather.enabled = v end); wY = wY + 30
     addCheck(pages["Weather"], wY, "Daylight", function() return Config.weather.daylight end, function(v) Config.weather.daylight = v end); wY = wY + 30
@@ -930,7 +939,6 @@ local function buildUI()
         applyWeatherSettings(); saveCfg()
     end)
 
-    -- Halloween
     local hY = 10
     addCheck(pages["Halloween"], hY, "Halloween mode", function() return Config.halloween.enabled end, function(v)
         Config.halloween.enabled = v
@@ -939,10 +947,9 @@ local function buildUI()
     end); hY = hY + 30
     addColorBtn(pages["Halloween"], hY, "Halloween Color", function() return Config.halloween.color end, function(c) Config.halloween.color = c end); hY = hY + 30
 
-    -- ===== BINDS PAGE =====
+    -- Binds
     local bPage = pages["Binds"]
     local bY = 10
-
     local function addBindRow(label, getter, setter)
         local b = Instance.new("TextButton")
         b.Size = UDim2.new(0, 340, 0, 26); b.Position = UDim2.new(0, 12, 0, bY)
@@ -968,7 +975,6 @@ local function buildUI()
         end)
         bY = bY + 30
     end
-
     addBindRow("Open Menu", function() return Config.menuKey end, function(kc) Config.menuKey = kc end)
     addBindRow("Aimbot Hold", function() return Config.binds.aimbotHold end, function(kc) Config.binds.aimbotHold = kc end)
     addBindRow("Aimbot Toggle", function() return Config.binds.aimbotToggle end, function(kc) Config.binds.aimbotToggle = kc end)
@@ -992,7 +998,6 @@ local function buildUI()
     refreshProfile()
     task.spawn(function() while true do task.wait(1); pcall(refreshProfile) end end)
 
-    -- Misc
     local mY = 10
     addCheck(pages["Misc"], mY, "TGK overlay", function() return Config.overlay.enabled end, function(v) Config.overlay.enabled = v end); mY = mY + 30
     addCheck(pages["Misc"], mY, "Welcome popup", function() return Config.ui.showWelcome end, function(v) Config.ui.showWelcome = v end); mY = mY + 30
@@ -1015,7 +1020,6 @@ local function buildUI()
         if loadCfg(name) then saveCfg(name); pcall(function() gui:Destroy() end); buildUI() end
     end)
 
-    -- apply visibility
     gui.Enabled = UI_VISIBLE
     return gui
 end
@@ -1030,64 +1034,32 @@ for _, p in pairs(Players:GetPlayers()) do if p.Character then bindCharacter(p.C
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() Camera = Workspace.CurrentCamera end)
 
 -- ================= BIND HANDLING =================
--- Нажатия обрабатываем здесь
 UIS.InputBegan:Connect(function(inp, gp)
     if gp then return end
     if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
     local k = inp.KeyCode
 
-    -- menu toggle
     if k == Config.menuKey then
         UI_VISIBLE = not UI_VISIBLE
-        if CoreGui:FindFirstChild("ST_RivalsAIO") then
-            CoreGui.ST_RivalsAIO.Enabled = UI_VISIBLE
-        else
-            pcall(buildUI)
-        end
+        local g = CoreGui:FindFirstChild("ST_RivalsAIO") or PlayerGui:FindFirstChild("ST_RivalsAIO")
+        if g then g.Enabled = UI_VISIBLE else pcall(buildUI) end
         return
     end
-
-    -- aimbot hold
-    if Config.binds.aimbotHold and k == Config.binds.aimbotHold then
-        holdKey = k
-        return
-    end
-
-    -- aimbot toggle
-    if Config.binds.aimbotToggle and k == Config.binds.aimbotToggle then
-        Config.aim.enabled = not Config.aim.enabled
-        saveCfg()
-        return
-    end
-
-    -- kill switch
-    if Config.binds.killSwitch and k == Config.binds.killSwitch then
-        setKillSwitch(not KILL_SWITCH)
-        return
-    end
-
-    -- reload UI
+    if Config.binds.aimbotHold and k == Config.binds.aimbotHold then holdKey = k; return end
+    if Config.binds.aimbotToggle and k == Config.binds.aimbotToggle then Config.aim.enabled = not Config.aim.enabled; saveCfg(); return end
+    if Config.binds.killSwitch and k == Config.binds.killSwitch then setKillSwitch(not KILL_SWITCH); return end
     if Config.binds.reloadUI and k == Config.binds.reloadUI then
         pcall(function()
-            local old = CoreGui:FindFirstChild("ST_RivalsAIO")
+            local old = CoreGui:FindFirstChild("ST_RivalsAIO") or PlayerGui:FindFirstChild("ST_RivalsAIO")
             if old then old:Destroy() end
         end)
-        pcall(buildUI)
-        return
-    end
-
-    -- welcome close (если welcome открыт)
-    if Config.binds.welcomeClose and k == Config.binds.welcomeClose then
-        -- закрытие welcome обрабатывается в showWelcomePopup; здесь дубль на случай
-        return
+        pcall(buildUI); return
     end
 end)
 
-UIS.InputEnded:Connect(function(inp, gp)
+UIS.InputEnded:Connect(function(inp)
     if inp.UserInputType == Enum.UserInputType.Keyboard then
-        if Config.binds.aimbotHold and inp.KeyCode == Config.binds.aimbotHold then
-            holdKey = nil
-        end
+        if Config.binds.aimbotHold and inp.KeyCode == Config.binds.aimbotHold then holdKey = nil end
     end
 end)
 
@@ -1105,11 +1077,11 @@ _G.ST_RIVALS_CLEANUP = function()
 end
 
 local function uiExists()
-    return CoreGui and CoreGui:FindFirstChild("ST_RivalsAIO") ~= nil
+    local cg = CoreGui and CoreGui:FindFirstChild("ST_RivalsAIO")
+    local pg = PlayerGui and PlayerGui:FindFirstChild("ST_RivalsAIO")
+    return cg ~= nil or pg ~= nil
 end
-local function ensureUI()
-    if not uiExists() then pcall(buildUI) end
-end
+local function ensureUI() if not uiExists() then pcall(buildUI) end end
 local function ensureCamera()
     if Workspace.CurrentCamera and Workspace.CurrentCamera ~= Camera then
         Camera = Workspace.CurrentCamera
@@ -1167,8 +1139,6 @@ RunService.RenderStepped:Connect(function(dt)
         local t = getTarget()
         if t and Config.binds.aimbotHold and holdKey == Config.binds.aimbotHold then
             aimTick(dt)
-        elseif Config.binds.aimbotHold == nil then
-            -- если бинд не задан — aimbot не наводится (только индикатор)
         end
     end
     updateOverlay()
