@@ -1,5 +1,5 @@
 --[[
-    ST — Rivals AIO (FINAL: weather fixed, aimbot fixed, cosmetics follow, single GUI)
+    ST — Rivals AIO (FINAL: hard aimbot + working weather + follow cosmetics + single GUI)
     All OFF by default. Menu: RightShift.
 ]]
 
@@ -82,7 +82,10 @@ local COS_PRESETS = {
 
 -- ================= CONFIG =================
 local Config = {
-    aim = { enabled=false, fov=120, smooth=0.45, jitter=0.2, reaction=0.05, targetPart="Head" },
+    aim = {
+        enabled=false, fov=160, reaction=0, targetPart="Head",
+        throughWalls=false, lockCamera=true, smooth=1.0
+    },
     esp = { enabled=false, box=true, color=Color3.fromRGB(180,238,242), name=true, dist=true, hpBottom=true,
             chams=false, chamsColor=Color3.fromRGB(220,205,250), chamsFill=0.55, chamsOutline=0.1, tracers=true },
     visuals = { hands=false, handsColor=Color3.fromRGB(190,220,255), handsTransp=0.5,
@@ -352,9 +355,22 @@ local function updateESP(dt)
     end
 end
 
--- ================= AIMBOT (fixed: держит цель) =================
+-- ================= AIMBOT (hard-lock) =================
 local fovC=mkD("Circle",{Thickness=1,NumSides=60,Visible=false})
 local aimTarget, aimLockPart, aimStart = nil, nil, 0
+
+local function isVisible(fromPos, toPos, targetPlayer)
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Exclude
+    local ex={}
+    if LP.Character then table.insert(ex, LP.Character) end
+    if targetPlayer and targetPlayer.Character then table.insert(ex, targetPlayer.Character) end
+    params.FilterDescendantsInstances=ex
+    local res=Workspace:Raycast(fromPos, toPos-fromPos, params)
+    if not res then return true end
+    if targetPlayer and targetPlayer.Character and res.Instance and res.Instance:IsDescendantOf(targetPlayer.Character) then return true end
+    return false
+end
 
 local function getTarget()
     local fov=Config.aim.fov; local ctr=Camera.ViewportSize/2; local best,bd=nil,math.huge
@@ -365,7 +381,11 @@ local function getTarget()
                 local sp,on=Camera:WorldToViewportPoint(pt.Position)
                 if on then
                     local d=(Vector2.new(sp.X,sp.Y)-ctr).Magnitude
-                    if d<=fov and d<bd then best,bd=p,d end
+                    if d<=fov and d<bd then
+                        if Config.aim.throughWalls or isVisible(Camera.CFrame.Position, pt.Position, p) then
+                            best, bd = p, d
+                        end
+                    end
                 end
             end
         end
@@ -385,14 +405,21 @@ local function aimTick(dt)
             if on then
                 local ctr=Camera.ViewportSize/2
                 local d=(Vector2.new(sp.X,sp.Y)-ctr).Magnitude
-                if d<=(Config.aim.fov*1.25) then keep=true end
+                if d<=(Config.aim.fov*1.3) then
+                    if Config.aim.throughWalls or isVisible(Camera.CFrame.Position, pt.Position, aimTarget) then
+                        keep=true
+                    end
+                end
             end
         end
     end
+
     if not keep then
-        local t=getTarget(); if not t then aimTarget=nil; aimLockPart=nil; return end
+        local t=getTarget()
+        if not t then aimTarget=nil; aimLockPart=nil; return end
         aimTarget=t; aimLockPart=getBodyPart(t, Config.aim.targetPart); aimStart=tick(); return
     end
+
     if (tick()-aimStart)<Config.aim.reaction then return end
 
     local pt=aimLockPart or getBodyPart(aimTarget, Config.aim.targetPart)
@@ -401,14 +428,27 @@ local function aimTick(dt)
 
     local camPos=Camera.CFrame.Position
     local targetPos=pt.Position
-    if (targetPos-camPos).Magnitude<0.5 then return end
 
+    local tool=LP.Character and LP.Character:FindFirstChildOfClass("Tool")
+    if tool then
+        local n=tool.Name:lower()
+        if n:find("shotgun") or n:find("exogun") or n:find("flare") then
+            targetPos=targetPos+Vector3.new(0,0.2,0)
+        end
+    end
+
+    if (targetPos-camPos).Magnitude<0.5 then return end
     local cf=CFrame.lookAt(camPos, targetPos)
-    local alpha=math.clamp(Config.aim.smooth,0.05,1.0)
-    Camera.CFrame=Camera.CFrame:Lerp(cf,alpha)
+
+    if Config.aim.lockCamera then
+        Camera.CFrame=cf
+    else
+        local alpha=math.clamp(Config.aim.smooth,0.05,1.0)
+        Camera.CFrame=Camera.CFrame:Lerp(cf,alpha)
+    end
 end
 
--- ================= COSMETICS (следует за игроком + цвет) =================
+-- ================= COSMETICS =================
 local cosFolder, cosActive
 local function ensureCos()
     if cosFolder and cosFolder.Parent then return end
@@ -462,7 +502,7 @@ local function followCos(c)
     p.Color=Config.cosmetics.color; p.Transparency=Config.cosmetics.transp
 end
 
--- ================= WEATHER (fixed) =================
+-- ================= WEATHER (working) =================
 local weatherFolder, weatherPart, weatherEmitter
 local WEATHER_IDS = {
     snow=304777684, rain=419625073, fog=122434485,
@@ -604,7 +644,7 @@ local function closeCheat()
     if _G.ST_CLEANUP then pcall(_G.ST_CLEANUP) end
 end
 
--- ================= UI (единый ScreenGui) =================
+-- ================= UI =================
 local UI_VISIBLE=true
 local function buildUI()
     for _, n in ipairs({"ST_RivalsAIO","ST_Welcome","ST_CloseDialog","ST_Palette"}) do
@@ -614,7 +654,6 @@ local function buildUI()
     end
     local gui=Instance.new("ScreenGui"); gui.Name="ST_RivalsAIO"; gui.ResetOnSpawn=false; parentGui(gui)
 
-    -- меню скрыто до окончания welcome
     local root=Instance.new("Frame")
     root.Name="MainRoot"
     root.Size=UDim2.new(0,680,0,460); root.Position=UDim2.new(0.5,-340,0.5,-230)
@@ -622,7 +661,6 @@ local function buildUI()
     root.Visible=false
     round(root,14); stroke(root, ST.border,1,0.4)
 
-    -- welcome-фрейм внутри того же GUI
     buildWelcomeFrame(gui, function() root.Visible=true end)
 
     local header=Instance.new("Frame"); header.Size=UDim2.new(1,0,0,42); header.BackgroundColor3=ST.panel; header.BorderSizePixel=0; header.Parent=root
@@ -724,9 +762,9 @@ local function buildUI()
     -- Aimbot
     local aY=12
     addToggle(pages["Aimbot"],aY,"Aimbot (ON/OFF)",function() return Config.aim.enabled end,function(v) Config.aim.enabled=v end); aY=aY+38
-    addSlider(pages["Aimbot"],aY,"FOV",40,200,function() return Config.aim.fov end,function(v) Config.aim.fov=v end); aY=aY+50
-    addSlider(pages["Aimbot"],aY,"Smooth",0.05,1,function() return Config.aim.smooth end,function(v) Config.aim.smooth=v end); aY=aY+50
-    addSlider(pages["Aimbot"],aY,"Reaction",0.01,0.5,function() return Config.aim.reaction end,function(v) Config.aim.reaction=v end); aY=aY+50
+    addSlider(pages["Aimbot"],aY,"FOV",40,260,function() return Config.aim.fov end,function(v) Config.aim.fov=v end); aY=aY+50
+    addToggle(pages["Aimbot"],aY,"Through walls",function() return Config.aim.throughWalls end,function(v) Config.aim.throughWalls=v end); aY=aY+38
+    addToggle(pages["Aimbot"],aY,"Lock camera",function() return Config.aim.lockCamera end,function(v) Config.aim.lockCamera=v end); aY=aY+38
 
     local partTitle=Instance.new("TextLabel"); partTitle.Size=UDim2.new(0,320,0,18); partTitle.Position=UDim2.new(0,14,0,aY)
     partTitle.BackgroundTransparency=1; partTitle.Text="Target part"; partTitle.TextColor3=ST.dim
@@ -829,7 +867,7 @@ local function buildUI()
     addSlider(pages["Cosmetics"],afterPresets,"Transparency",0,1,function() return Config.cosmetics.transp end,function(v) Config.cosmetics.transp=v; refreshCos() end)
     addColorBtn(pages["Cosmetics"],afterPresets+44,"Cosmetic color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c; refreshCos() end)
 
-    -- Weather (fixed: вызывает applyWeather при переключении/смене типа)
+    -- Weather (working)
     local wY=12
     addToggle(pages["Weather"],wY,"Weather",
         function() return Config.weather.enabled end,
@@ -839,10 +877,11 @@ local function buildUI()
                 if weatherEmitter then weatherEmitter.Enabled=false end
                 if weatherFolder then weatherFolder.Parent=nil end
             end
+            saveConfig()
         end); wY=wY+38
     addSlider(pages["Weather"],wY,"Intensity",1,3,
         function() return Config.weather.intensity end,
-        function(v) Config.weather.intensity=math.floor(v); applyWeather() end); wY=wY+50
+        function(v) Config.weather.intensity=math.floor(v); applyWeather(); saveConfig() end); wY=wY+50
     local wtypes={"snow","rain","fog","leaves","stars","lightning"}
     for _,wt in ipairs(wtypes) do
         local b=Instance.new("TextButton"); b.Size=UDim2.new(0,150,0,24); b.Position=UDim2.new(0,14,0,wY)
