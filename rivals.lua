@@ -1,7 +1,6 @@
 --[[
-    ST — Rivals AIO (Final Fixed)
+    ST — Rivals AIO (Final, all-in-one)
     All OFF by default. Menu: RightShift.
-    Fixed: missing applyVisuals, Config.visuals, duplicates, welcome, palette, cosmetics, weather, autosave/autoreload.
 ]]
 
 local Players      = game:GetService("Players")
@@ -48,6 +47,7 @@ local function stroke(obj, col, th, tr)
     s.Thickness = th or 1; s.Transparency = tr or 0.5; s.Parent = obj
 end
 
+-- ================= COSMETIC PRESETS =================
 local COS_PRESETS = {
     wings = {
         { name = "Tix Wings", mesh = 382868293, tex = 382868351 },
@@ -79,9 +79,10 @@ local COS_PRESETS = {
     },
 }
 
+-- ================= CONFIG =================
 local Config = {
-    aim = { enabled=false, fov=120, smooth=0.32, jitter=0.6, reaction=0.18 },
-    esp = { enabled=false, color=Color3.fromRGB(180,238,242), name=true, dist=true, hpBottom=true,
+    aim = { enabled=false, fov=120, smooth=0.45, jitter=0.2, reaction=0.05, targetPart="Head" },
+    esp = { enabled=false, box=true, color=Color3.fromRGB(180,238,242), name=true, dist=true, hpBottom=true,
             chams=false, chamsColor=Color3.fromRGB(220,205,250), chamsFill=0.55, chamsOutline=0.1, tracers=true },
     visuals = { hands=false, handsColor=Color3.fromRGB(190,220,255), handsTransp=0.5,
                 weapon=false, weaponColor=Color3.fromRGB(255,220,200), weaponTransp=0.3 },
@@ -94,6 +95,7 @@ local Config = {
     menuKey = Enum.KeyCode.RightShift,
 }
 
+-- ================= PERSIST =================
 local CFG_PATH = "st_rivals_cfg.json"
 local function serialize(v)
     local t = typeof(v)
@@ -143,25 +145,36 @@ local function loadConfig()
 end
 loadConfig()
 
+-- ================= STYLE =================
 local ST = {
     bg=Color3.fromRGB(10,10,14), panel=Color3.fromRGB(16,16,22), panel2=Color3.fromRGB(22,22,30),
-    border=Color3.fromRGB(36,36,48), accent=Color3.fromRGB(160,130,250),
-    accent2=Color3.fromRGB(180,238,242), text=Color3.fromRGB(235,235,245),
-    dim=Color3.fromRGB(150,150,165), on=Color3.fromRGB(120,230,160), off=Color3.fromRGB(55,55,68),
+    panel3=Color3.fromRGB(28,28,38), border=Color3.fromRGB(36,36,48),
+    accent=Color3.fromRGB(160,130,250), accent2=Color3.fromRGB(180,238,242),
+    text=Color3.fromRGB(235,235,245), dim=Color3.fromRGB(150,150,165),
+    on=Color3.fromRGB(120,230,160), off=Color3.fromRGB(55,55,68),
 }
 
+-- ================= UTILS =================
 local function alive(p)
     local c=p.Character; if not c then return false end
     local h=c:FindFirstChildOfClass("Humanoid"); return h and h.Health>0
-end
-local function part(p, name)
-    local c=p.Character; if not c then return nil end
-    return c:FindFirstChild(name) or c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")
 end
 local function w2s(pos)
     local sp,on=Camera:WorldToViewportPoint(pos); return on and Vector2.new(sp.X,sp.Y) or nil
 end
 local function hsv(speed) return Color3.fromHSV((tick()*(speed or 0.2))%1, 0.85, 1) end
+
+local TARGET_PARTS = {"Head","Torso","Left Arm","Right Arm","Left Leg","Right Leg"}
+local function getBodyPart(p, name)
+    local c=p.Character; if not c then return nil end
+    if name=="Head" then return c:FindFirstChild("Head") end
+    if name=="Torso" then return c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or c:FindFirstChild("HumanoidRootPart") end
+    if name=="Left Arm" then return c:FindFirstChild("LeftUpperArm") or c:FindFirstChild("Left Arm") end
+    if name=="Right Arm" then return c:FindFirstChild("RightUpperArm") or c:FindFirstChild("Right Arm") end
+    if name=="Left Leg" then return c:FindFirstChild("LeftUpperLeg") or c:FindFirstChild("Left Leg") end
+    if name=="Right Leg" then return c:FindFirstChild("RightUpperLeg") or c:FindFirstChild("Right Leg") end
+    return c:FindFirstChild("Head")
+end
 
 local function mkD(t, props)
     if not HAS_DRAWING then return nil end
@@ -172,15 +185,12 @@ local function mkD(t, props)
 end
 local function rmD(o) if o and type(o)=="userdata" and o.Remove then pcall(function() o:Remove() end) end end
 
--- ===== LOCAL VISUALS (fix) =====
+-- ================= LOCAL VISUALS =================
 local function applyHands(c)
     if not c or not Config.visuals or not Config.visuals.hands then return end
     for _,pt in pairs(c:GetDescendants()) do
         if pt:IsA("BasePart") and (pt.Name:find("Arm") or pt.Name:find("Hand")) then
-            pcall(function()
-                pt.LocalTransparencyModifier = Config.visuals.handsTransp
-                pt.Color = Config.visuals.handsColor
-            end)
+            pcall(function() pt.LocalTransparencyModifier=Config.visuals.handsTransp; pt.Color=Config.visuals.handsColor end)
         end
     end
 end
@@ -190,22 +200,15 @@ local function applyWeapon(c)
         if t:IsA("Tool") then
             for _,d in pairs(t:GetDescendants()) do
                 if d:IsA("BasePart") then
-                    pcall(function()
-                        d.LocalTransparencyModifier = Config.visuals.weaponTransp
-                        d.Color = Config.visuals.weaponColor
-                    end)
+                    pcall(function() d.LocalTransparencyModifier=Config.visuals.weaponTransp; d.Color=Config.visuals.weaponColor end)
                 end
             end
         end
     end
 end
-local function applyVisuals(c)
-    if not c then return end
-    applyHands(c)
-    applyWeapon(c)
-end
+local function applyVisuals(c) if not c then return end applyHands(c); applyWeapon(c) end
 
--- ===== WELCOME =====
+-- ================= WELCOME =================
 local function showWelcome(done)
     local gui=Instance.new("ScreenGui"); gui.Name="ST_Welcome"; gui.ResetOnSpawn=false; parentGui(gui)
     local f=Instance.new("Frame")
@@ -251,6 +254,7 @@ local function showWelcome(done)
     end)
 end
 
+-- ================= CROSSHAIR =================
 local chLines={}
 local function ensureCrosshair()
     if not HAS_DRAWING then return end
@@ -276,6 +280,7 @@ local function updateCrosshair()
     end
 end
 
+-- ================= ESP =================
 local esp, hlMap = {}, {}
 local function mkESP(p)
     if not HAS_DRAWING then return end
@@ -312,7 +317,7 @@ local function updateESP(dt)
     for p,o in pairs(esp) do
         local show=(p~=LP) and alive(p) and Config.esp.enabled
         local h,hrp
-        if show then h=part(p,"Head"); hrp=p.Character:FindFirstChild("HumanoidRootPart"); if not h or not hrp then show=false end end
+        if show then h=getBodyPart(p,"Head"); hrp=p.Character:FindFirstChild("HumanoidRootPart"); if not h or not hrp then show=false end end
         local function hide()
             for _,v in pairs(o) do if v and v.Visible~=nil then pcall(function() v.Visible=false end) end end
             updHL(p,false)
@@ -321,7 +326,8 @@ local function updateESP(dt)
             local hs=w2s(h.Position+Vector3.new(0,0.5,0)); local fs=w2s(hrp.Position-Vector3.new(0,3,0))
             if hs and fs then
                 local hgt=math.abs(fs.Y-hs.Y); local w=hgt*0.45; local col=Config.esp.color
-                o.box.Position=Vector2.new(hs.X-w/2,hs.Y); o.box.Size=Vector2.new(w,hgt); o.box.Color=col; o.box.Visible=true
+                o.box.Position=Vector2.new(hs.X-w/2,hs.Y); o.box.Size=Vector2.new(w,hgt)
+                o.box.Color=col; o.box.Visible=Config.esp.box
                 o.name.Text=p.DisplayName; o.name.Position=Vector2.new(hs.X,hs.Y-16); o.name.Visible=Config.esp.name
                 local lph=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
                 local dm=lph and math.floor((lph.Position-hrp.Position).Magnitude) or 0
@@ -344,13 +350,15 @@ local function updateESP(dt)
     end
 end
 
+-- ================= AIMBOT (неотрывный, выбор части) =================
 local fovC=mkD("Circle",{Thickness=1,NumSides=60,Visible=false})
-local aimStart,target=0,nil
+local aimTarget, aimStart = nil, 0
+
 local function getTarget()
-    local fov=Config.aim.fov; local best,bd=nil,math.huge; local ctr=Camera.ViewportSize/2
+    local fov=Config.aim.fov; local ctr=Camera.ViewportSize/2; local best,bd=nil,math.huge
     for _,p in pairs(Players:GetPlayers()) do
         if p~=LP and alive(p) then
-            local pt=part(p,"Head")
+            local pt=getBodyPart(p, Config.aim.targetPart)
             if pt then
                 local sp,on=Camera:WorldToViewportPoint(pt.Position)
                 if on then
@@ -363,21 +371,26 @@ local function getTarget()
     return best
 end
 local function aimCF(p)
-    local pt=part(p,"Head"); if not pt then return nil end
-    local dir=pt.Position-Camera.CFrame.Position; if dir.Magnitude<1 then return nil end
+    local pt=getBodyPart(p, Config.aim.targetPart); if not pt then return nil end
+    local dir=pt.Position-Camera.CFrame.Position; if dir.Magnitude<0.5 then return nil end
     local u=dir.Unit; local yaw=math.atan2(-u.X,-u.Z); local pitch=math.asin(math.clamp(u.Y,-1,1))
-    local jx=(math.random()-0.5)*Config.aim.jitter*0.008
-    local jy=(math.random()-0.5)*Config.aim.jitter*0.008
+    local jx=(math.random()-0.5)*Config.aim.jitter*0.004
+    local jy=(math.random()-0.5)*Config.aim.jitter*0.004
     return CFrame.new(Camera.CFrame.Position)*CFrame.Angles(pitch+jy,yaw+jx,0)
 end
 local function aimTick(dt)
-    if not Config.aim.enabled then target=nil; return end
-    local t=getTarget(); if not t then target=nil; return end
-    if target~=t then target=t; aimStart=tick(); return end
+    if not Config.aim.enabled then aimTarget=nil; return end
+    local t=getTarget(); if not t then aimTarget=nil; return end
+    if aimTarget~=t then aimTarget=t; aimStart=tick(); return end
     if (tick()-aimStart)<Config.aim.reaction then return end
-    local cf=aimCF(t); if cf then Camera.CFrame=Camera.CFrame:Lerp(cf,Config.aim.smooth) end
+    local cf=aimCF(t)
+    if cf then
+        local alpha=math.clamp(Config.aim.smooth,0.05,1.0)
+        Camera.CFrame=Camera.CFrame:Lerp(cf,alpha)
+    end
 end
 
+-- ================= COSMETICS =================
 local cosFolder
 local function ensureCos()
     if cosFolder and cosFolder.Parent then return end
@@ -414,6 +427,7 @@ local function updateCos(c)
     p.Color=Config.cosmetics.color; p.Transparency=Config.cosmetics.transp
 end
 
+-- ================= WEATHER =================
 local weatherFolder,weatherPart,weatherEmitter
 local WEATHER_IDS={ snow=304777684, rain=419625073, fog=122434485, leaves=330779576, stars=5860841663, lightning=569507523 }
 local function ensureWeather()
@@ -477,6 +491,7 @@ local function updateWeather(dt)
     end
 end
 
+-- ================= PALETTE (128) =================
 local PALETTE={}
 do
     local names={"белый","лёд","бирюза","мята","лаванда","персик","роза","голубой","крем","серый","графит","синий",
@@ -518,6 +533,7 @@ local function openPalette(current,onPick)
     end
 end
 
+-- ================= CLOSE =================
 local UNLOADED=false
 local function closeCheat()
     UNLOADED=true
@@ -539,11 +555,12 @@ local function closeCheat()
     if _G.ST_CLEANUP then pcall(_G.ST_CLEANUP) end
 end
 
+-- ================= UI =================
 local UI_VISIBLE=true
 local function buildUI()
     local gui=Instance.new("ScreenGui"); gui.Name="ST_RivalsAIO"; gui.ResetOnSpawn=false; parentGui(gui)
     local root=Instance.new("Frame")
-    root.Size=UDim2.new(0,680,0,440); root.Position=UDim2.new(0.5,-340,0.5,-220)
+    root.Size=UDim2.new(0,680,0,460); root.Position=UDim2.new(0.5,-340,0.5,-230)
     root.BackgroundColor3=ST.bg; root.BorderSizePixel=0; root.Active=true; root.Draggable=true; root.Parent=gui
     round(root,14); stroke(root, ST.border,1,0.4)
 
@@ -563,7 +580,7 @@ local function buildUI()
 
     local function makePage(name)
         local pg=Instance.new("ScrollingFrame"); pg.Size=UDim2.new(1,0,1,0); pg.BackgroundTransparency=1; pg.BorderSizePixel=0
-        pg.ScrollBarThickness=3; pg.CanvasSize=UDim2.new(0,0,0,900); pg.Visible=false; pg.Parent=content; pages[name]=pg; return pg
+        pg.ScrollBarThickness=3; pg.CanvasSize=UDim2.new(0,0,0,1100); pg.Visible=false; pg.Parent=content; pages[name]=pg; return pg
     end
     for i,name in ipairs(tabNames) do
         local b=Instance.new("TextButton"); b.Size=UDim2.new(1,-10,0,32); b.Position=UDim2.new(0,5,0,6+(i-1)*36)
@@ -573,24 +590,33 @@ local function buildUI()
         b.MouseButton1Click:Connect(function()
             for k,p in pairs(pages) do p.Visible=(k==name) end
         end)
+        b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel3}):Play() end)
+        b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel2}):Play() end)
     end
     pages["Aimbot"].Visible=true
 
     local function addToggle(pg,y,label,get,set)
         local holder=Instance.new("Frame"); holder.Size=UDim2.new(0,320,0,30); holder.Position=UDim2.new(0,14,0,y)
         holder.BackgroundColor3=ST.panel2; holder.BorderSizePixel=0; holder.Parent=pg; round(holder,8)
+        stroke(holder, ST.border,1,0.5)
         local lbl=Instance.new("TextLabel"); lbl.Size=UDim2.new(1,-60,1,0); lbl.Position=UDim2.new(0,10,0,0)
         lbl.BackgroundTransparency=1; lbl.Text=label; lbl.TextColor3=ST.text; lbl.Font=Enum.Font.Gotham; lbl.TextSize=12
         lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=holder
         local sw=Instance.new("Frame"); sw.Size=UDim2.new(0,42,0,20); sw.Position=UDim2.new(1,-50,0,5)
         sw.BackgroundColor3=get() and ST.on or ST.off; sw.BorderSizePixel=0; sw.Parent=holder; round(sw,10)
-        local knob=Instance.new("Frame"); knob.Size=UDim2.new(0,16,0,16); knob.Position=UDim2.new(get() and 1 or 0,-24,0,2)
+        local knob=Instance.new("Frame"); knob.Size=UDim2.new(0,16,0,16); knob.AnchorPoint=Vector2.new(0.5,0.5)
+        knob.Position=UDim2.new(get() and 0.76 or 0.24,0,0.5,0)
         knob.BackgroundColor3=Color3.new(1,1,1); knob.BorderSizePixel=0; knob.Parent=sw; round(knob,8)
         local clickBtn=Instance.new("TextButton"); clickBtn.Size=UDim2.new(1,0,1,0); clickBtn.BackgroundTransparency=1; clickBtn.Text=""; clickBtn.Parent=holder
+        clickBtn.MouseEnter:Connect(function() TweenService:Create(holder,TweenInfo.new(0.12),{BackgroundColor3=ST.panel3}):Play() end)
+        clickBtn.MouseLeave:Connect(function() TweenService:Create(holder,TweenInfo.new(0.12),{BackgroundColor3=ST.panel2}):Play() end)
+        clickBtn.MouseButton1Down:Connect(function() TweenService:Create(holder,TweenInfo.new(0.07),{Size=UDim2.new(0,316,0,28)}):Play() end)
+        clickBtn.MouseButton1Up:Connect(function() TweenService:Create(holder,TweenInfo.new(0.1),{Size=UDim2.new(0,320,0,30)}):Play() end)
         clickBtn.MouseButton1Click:Connect(function()
             set(not get())
-            TweenService:Create(sw,TweenInfo.new(0.12),{BackgroundColor3=get() and ST.on or ST.off}):Play()
-            TweenService:Create(knob,TweenInfo.new(0.12),{Position=UDim2.new(get() and 1 or 0,-24,0,2)}):Play()
+            local on=get()
+            TweenService:Create(sw,TweenInfo.new(0.15),{BackgroundColor3=on and ST.on or ST.off}):Play()
+            TweenService:Create(knob,TweenInfo.new(0.15),{Position=UDim2.new(on and 0.76 or 0.24,0,0.5,0)}):Play()
             saveConfig()
         end)
     end
@@ -623,25 +649,54 @@ local function buildUI()
     local function addColorBtn(pg,y,label,get,set)
         local b=Instance.new("TextButton"); b.Size=UDim2.new(0,320,0,28); b.Position=UDim2.new(0,14,0,y)
         b.BackgroundColor3=get(); b.Text=label; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.Gotham; b.TextSize=12; b.Parent=pg; round(b,8)
+        b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=b.BackgroundColor3:Lerp(Color3.new(1,1,1),0.15)}):Play() end)
+        b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=get()}):Play() end)
         b.MouseButton1Click:Connect(function()
             openPalette(get(), function(c) set(c); b.BackgroundColor3=c; saveConfig() end)
         end)
     end
 
+    -- Aimbot + выбор части
     local aY=12
     addToggle(pages["Aimbot"],aY,"Aimbot (ON/OFF)",function() return Config.aim.enabled end,function(v) Config.aim.enabled=v end); aY=aY+38
     addSlider(pages["Aimbot"],aY,"FOV",40,200,function() return Config.aim.fov end,function(v) Config.aim.fov=v end); aY=aY+50
-    addSlider(pages["Aimbot"],aY,"Smooth",0.1,1,function() return Config.aim.smooth end,function(v) Config.aim.smooth=v end); aY=aY+50
-    addSlider(pages["Aimbot"],aY,"Reaction",0.05,0.5,function() return Config.aim.reaction end,function(v) Config.aim.reaction=v end)
+    addSlider(pages["Aimbot"],aY,"Smooth",0.05,1,function() return Config.aim.smooth end,function(v) Config.aim.smooth=v end); aY=aY+50
+    addSlider(pages["Aimbot"],aY,"Reaction",0.01,0.5,function() return Config.aim.reaction end,function(v) Config.aim.reaction=v end); aY=aY+50
 
+    local partTitle=Instance.new("TextLabel"); partTitle.Size=UDim2.new(0,320,0,18); partTitle.Position=UDim2.new(0,14,0,aY)
+    partTitle.BackgroundTransparency=1; partTitle.Text="Target part"; partTitle.TextColor3=ST.dim
+    partTitle.Font=Enum.Font.Gotham; partTitle.TextSize=12; partTitle.TextXAlignment=Enum.TextXAlignment.Left; partTitle.Parent=pages["Aimbot"]
+    aY=aY+22
+    for _,partName in ipairs(TARGET_PARTS) do
+        local b=Instance.new("TextButton"); b.Size=UDim2.new(0,150,0,24); b.Position=UDim2.new(0,14,0,aY)
+        b.BackgroundColor3=(Config.aim.targetPart==partName) and ST.accent or ST.panel2
+        b.Text=partName; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.Gotham; b.TextSize=11
+        b.Parent=pages["Aimbot"]; round(b,6)
+        b.MouseEnter:Connect(function() if Config.aim.targetPart~=partName then TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel3}):Play() end end)
+        b.MouseLeave:Connect(function() if Config.aim.targetPart~=partName then TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel2}):Play() end end)
+        b.MouseButton1Click:Connect(function()
+            Config.aim.targetPart=partName
+            for _,ch in ipairs(pages["Aimbot"]:GetChildren()) do
+                if ch:IsA("TextButton") and ch:GetAttribute("partbtn") then ch.BackgroundColor3=ST.panel2 end
+            end
+            b.BackgroundColor3=ST.accent
+            saveConfig()
+        end)
+        b:SetAttribute("partbtn",true)
+        aY=aY+28
+    end
+
+    -- ESP
     local eY=12
     addToggle(pages["ESP"],eY,"ESP",function() return Config.esp.enabled end,function(v) Config.esp.enabled=v end); eY=eY+38
+    addToggle(pages["ESP"],eY,"Box",function() return Config.esp.box end,function(v) Config.esp.box=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"Name",function() return Config.esp.name end,function(v) Config.esp.name=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"Distance",function() return Config.esp.dist end,function(v) Config.esp.dist=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"HP (bottom)",function() return Config.esp.hpBottom end,function(v) Config.esp.hpBottom=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"Chams",function() return Config.esp.chams end,function(v) Config.esp.chams=v end); eY=eY+38
     addToggle(pages["ESP"],eY,"Tracers",function() return Config.esp.tracers end,function(v) Config.esp.tracers=v end)
 
+    -- Crosshair
     local chY=12
     addToggle(pages["Crosshair"],chY,"Crosshair",function() return Config.crosshair.enabled end,function(v) Config.crosshair.enabled=v end); chY=chY+38
     addToggle(pages["Crosshair"],chY,"Spin",function() return Config.crosshair.spin end,function(v) Config.crosshair.spin=v end); chY=chY+38
@@ -651,22 +706,13 @@ local function buildUI()
     addSlider(pages["Crosshair"],chY,"Thickness",1,4,function() return Config.crosshair.thickness end,function(v) Config.crosshair.thickness=v end); chY=chY+50
     addColorBtn(pages["Crosshair"],chY,"Crosshair color",function() return Config.crosshair.color end,function(c) Config.crosshair.color=c end)
 
+    -- Cosmetics
     local cY=12
-    addToggle(pages["Cosmetics"],cY,"Cosmetics",function() return Config.cosmetics.enabled end,function(v) Config.cosmetics.enabled=v end); cY=cY+38
+    addToggle(pages["Cosmetics"],cY,"Cosmetics",function() return Config.cosmetics.enabled end,function(v) Config.cosmetics.enabled=v; if LP.Character then updateCos(LP.Character) end end); cY=cY+38
     local kinds={"wings","halo","hat","pet","head","none"}
-    for _,k in ipairs(kinds) do
-        local b=Instance.new("TextButton"); b.Size=UDim2.new(0,150,0,26); b.Position=UDim2.new(0,14,0,cY)
-        b.BackgroundColor3=(Config.cosmetics.kind==k) and ST.accent or ST.panel2; b.Text=k:upper(); b.TextColor3=Color3.new(1,1,1)
-        b.Font=Enum.Font.Gotham; b.TextSize=11; b.Parent=pages["Cosmetics"]; round(b,8)
-        b.MouseButton1Click:Connect(function()
-            Config.cosmetics.kind=k
-            for _,ch in ipairs(pages["Cosmetics"]:GetChildren()) do
-                if ch:IsA("TextButton") and ch:GetAttribute("kindbtn") then ch.BackgroundColor3=ST.panel2 end
-            end
-            b.BackgroundColor3=ST.accent; saveConfig()
-        end)
-        b:SetAttribute("kindbtn",true)
-        cY=cY+30
+    local presetStart = cY + 34
+    local function refreshCos()
+        if LP.Character then updateCos(LP.Character) end
     end
     local function rebuildPresetList()
         for _,ch in ipairs(pages["Cosmetics"]:GetChildren()) do
@@ -674,42 +720,74 @@ local function buildUI()
         end
         local kind=Config.cosmetics.kind
         local list=COS_PRESETS[kind]
-        local py=cY+10
+        local py=presetStart
         if list then
             for i,item in ipairs(list) do
                 local b=Instance.new("TextButton"); b.Size=UDim2.new(0,320,0,24); b.Position=UDim2.new(0,14,0,py)
                 b.BackgroundColor3=ST.panel2; b.Text=item.name; b.TextColor3=ST.text; b.Font=Enum.Font.Gotham; b.TextSize=11
                 b.TextXAlignment=Enum.TextXAlignment.Left; b.Parent=pages["Cosmetics"]; round(b,6)
                 b:SetAttribute("presetbtn",true)
+                b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel3}):Play() end)
+                b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel2}):Play() end)
                 b.MouseButton1Click:Connect(function()
-                    Config.cosmetics.indexByKind[kind]=i; saveConfig()
+                    Config.cosmetics.indexByKind[kind]=i
+                    Config.cosmetics.enabled=true
+                    refreshCos()
+                    saveConfig()
                 end)
                 py=py+28
             end
         end
     end
+    for _,k in ipairs(kinds) do
+        local b=Instance.new("TextButton"); b.Size=UDim2.new(0,150,0,26); b.Position=UDim2.new(0,14,0,cY)
+        b.BackgroundColor3=(Config.cosmetics.kind==k) and ST.accent or ST.panel2; b.Text=k:upper(); b.TextColor3=Color3.new(1,1,1)
+        b.Font=Enum.Font.Gotham; b.TextSize=11; b.Parent=pages["Cosmetics"]; round(b,8)
+        b.MouseEnter:Connect(function() if Config.cosmetics.kind~=k then TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel3}):Play() end end)
+        b.MouseLeave:Connect(function() if Config.cosmetics.kind~=k then TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel2}):Play() end end)
+        b.MouseButton1Click:Connect(function()
+            Config.cosmetics.kind=k
+            Config.cosmetics.enabled=true
+            for _,ch in ipairs(pages["Cosmetics"]:GetChildren()) do
+                if ch:IsA("TextButton") and ch:GetAttribute("kindbtn") then ch.BackgroundColor3=ST.panel2 end
+            end
+            b.BackgroundColor3=ST.accent
+            rebuildPresetList()
+            refreshCos()
+            saveConfig()
+        end)
+        b:SetAttribute("kindbtn",true)
+        cY=cY+30
+    end
     rebuildPresetList()
-    addSlider(pages["Cosmetics"],cY+140,"Transparency",0,1,function() return Config.cosmetics.transp end,function(v) Config.cosmetics.transp=v end); cY=cY+190
-    addColorBtn(pages["Cosmetics"],cY,"Cosmetic color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c end)
+    local afterPresets = presetStart + 140
+    addSlider(pages["Cosmetics"],afterPresets,"Transparency",0,1,function() return Config.cosmetics.transp end,function(v) Config.cosmetics.transp=v; refreshCos() end)
+    addColorBtn(pages["Cosmetics"],afterPresets+44,"Cosmetic color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c; refreshCos() end)
 
+    -- Weather
     local wY=12
-    addToggle(pages["Weather"],wY,"Weather",function() return Config.weather.enabled end,function(v) Config.weather.enabled=v end); wY=wY+38
-    addSlider(pages["Weather"],wY,"Intensity",1,3,function() return Config.weather.intensity end,function(v) Config.weather.intensity=math.floor(v) end); wY=wY+50
+    addToggle(pages["Weather"],wY,"Weather",function() return Config.weather.enabled end,function(v) Config.weather.enabled=v; if v then applyWeather() end end); wY=wY+38
+    addSlider(pages["Weather"],wY,"Intensity",1,3,function() return Config.weather.intensity end,function(v) Config.weather.intensity=math.floor(v); applyWeather() end); wY=wY+50
     local wtypes={"snow","rain","fog","leaves","stars","lightning"}
     for _,wt in ipairs(wtypes) do
         local b=Instance.new("TextButton"); b.Size=UDim2.new(0,150,0,24); b.Position=UDim2.new(0,14,0,wY)
         b.BackgroundColor3=(Config.weather.kind==wt) and ST.accent or ST.panel2; b.Text=wt:upper(); b.TextColor3=Color3.new(1,1,1)
         b.Font=Enum.Font.Gotham; b.TextSize=10; b.Parent=pages["Weather"]; round(b,6)
-        b.MouseButton1Click:Connect(function() Config.weather.kind=wt; saveConfig() end)
+        b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel3}):Play() end)
+        b.MouseLeave:Connect(function() if Config.weather.kind~=wt then TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel2}):Play() end end)
+        b.MouseButton1Click:Connect(function() Config.weather.kind=wt; Config.weather.enabled=true; applyWeather(); saveConfig() end)
         wY=wY+28
     end
 
+    -- Binds
     local bY=12
     local function addBindRow(label,get,set)
         local b=Instance.new("TextButton"); b.Size=UDim2.new(0,320,0,26); b.Position=UDim2.new(0,14,0,bY)
         b.BackgroundColor3=ST.panel2; b.TextColor3=ST.text; b.Font=Enum.Font.Gotham; b.TextSize=12
         b.Text="  "..label..": "..(get() and get().Name or "None"); b.TextXAlignment=Enum.TextXAlignment.Left
         b.Parent=pages["Binds"]; round(b,8)
+        b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel3}):Play() end)
+        b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(0.1),{BackgroundColor3=ST.panel2}):Play() end)
         b.MouseButton1Click:Connect(function()
             b.Text="  "..label..": нажми клавишу..."
             local conn
@@ -725,6 +803,7 @@ local function buildUI()
     addBindRow("Aimbot",function() return Config.binds.aimbot end,function(k) Config.binds.aimbot=k end)
     addBindRow("ESP",function() return Config.binds.esp end,function(k) Config.binds.esp=k end)
 
+    -- Config
     local cfgY=12
     local saveB=Instance.new("TextButton"); saveB.Size=UDim2.new(0,320,0,28); saveB.Position=UDim2.new(0,14,0,cfgY)
     saveB.BackgroundColor3=ST.accent; saveB.Text="Save config"; saveB.TextColor3=Color3.new(1,1,1); saveB.Font=Enum.Font.GothamBold; saveB.TextSize=12
@@ -735,12 +814,15 @@ local function buildUI()
     saveB.MouseButton1Click:Connect(function() saveConfig() end)
     loadB.MouseButton1Click:Connect(function() loadConfig() end)
 
+    -- Colors
     local colY=12
     addColorBtn(pages["Colors"],colY,"ESP Color",function() return Config.esp.color end,function(c) Config.esp.color=c end); colY=colY+32
+    addColorBtn(pages["Colors"],colY,"Box Color",function() return Config.esp.color end,function(c) Config.esp.color=c end); colY=colY+32
     addColorBtn(pages["Colors"],colY,"Chams Color",function() return Config.esp.chamsColor end,function(c) Config.esp.chamsColor=c end); colY=colY+32
     addColorBtn(pages["Colors"],colY,"Crosshair Color",function() return Config.crosshair.color end,function(c) Config.crosshair.color=c end); colY=colY+32
     addColorBtn(pages["Colors"],colY,"Cosmetic Color",function() return Config.cosmetics.color end,function(c) Config.cosmetics.color=c end)
 
+    -- Close dialog
     closeBtn.MouseButton1Click:Connect(function()
         local old=CoreGui:FindFirstChild("ST_CloseDialog") or PlayerGui:FindFirstChild("ST_CloseDialog")
         if old then old:Destroy() end
@@ -766,6 +848,7 @@ local function buildUI()
     return gui
 end
 
+-- ================= INIT =================
 for _,p in pairs(Players:GetPlayers()) do if p~=LP then mkESP(p) end end
 Players.PlayerAdded:Connect(function(p) if p~=LP then mkESP(p) end end)
 Players.PlayerRemoving:Connect(function(p)
@@ -778,6 +861,7 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     Camera=Workspace.CurrentCamera
 end)
 
+-- ================= WATCHDOG =================
 if _G.ST_RIVALS_RUNNING then pcall(function() if _G.ST_CLEANUP then _G.ST_CLEANUP() end end) end
 _G.ST_RIVALS_RUNNING=true
 local cleanFns={}
@@ -813,6 +897,7 @@ local wd=task.spawn(function()
 end)
 reg(function() pcall(function() task.cancel(wd) end) end)
 
+-- ================= BINDS =================
 UIS.InputBegan:Connect(function(inp, gp)
     if gp then return end
     if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -830,12 +915,14 @@ UIS.InputBegan:Connect(function(inp, gp)
     end
 end)
 
+-- ================= START =================
 showWelcome(function()
     local g = buildUI()
     if g then g.Enabled = UI_VISIBLE end
     ensureAll()
 end)
 
+-- ================= MAIN LOOP =================
 RunService.RenderStepped:Connect(function(dt)
     if UNLOADED then return end
     updateCrosshair()
